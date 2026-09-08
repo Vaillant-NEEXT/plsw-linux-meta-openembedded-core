@@ -1222,6 +1222,80 @@ def create_package_spdx(d):
     oe.sbom30.write_recipe_jsonld_doc(d, common_objset, "common-package", deploydir)
 
 
+def git_remote_has_rev(path, remote, rev):
+    try:
+        branchlist, _ = bb.process.run(f"git branch --remotes --list '{remote}/*' --contains {rev}", cwd=path)
+    except bb.process.ExecutionError:
+        return False
+    return len(branchlist) > 0
+
+def get_layer_downloadLocation(d, l_path, l_name, l_branch, l_rev, l_ismodified):
+    from urllib.parse import urlparse, urlunparse
+
+    repo = oe.buildcfg.get_metadata_git_toplevel(l_path)
+
+    if not repo or not l_name or l_ismodified:
+        return "NOASSERTION"
+
+    remoteName = d.getVar(f"SPDX_LAYER_REMOTE_{l_name}") or d.getVar(f"SPDX_LAYER_REMOTE")
+    if not remoteName:
+        return "NOASSERTION"
+
+    # parse and reconstruct the url to drop potentially present username and password
+    remoteUrl = urlparse(oe.buildcfg.get_metadata_git_remote_url(repo, remoteName))
+    if not remoteUrl or remoteUrl.scheme not in ["https", "http", "git", "ssh"]:
+        return "NOASSERTION"
+    remoteUrl = urlunparse(remoteUrl)
+
+    revision = l_rev
+    if revision == "<unknown>" or not git_remote_has_rev(repo, remoteName, revision):
+        return "NOASSERTION"
+
+    relpath = os.path.relpath(l_path, repo)
+
+    return f"git+{remoteUrl}@{revision}{'#' + relpath if relpath else ''}"
+
+
+def write_layers_spdx(d):
+    d.setVar("PN", "layers")
+    d.setVar("BB_TASKHASH", "layers")
+    oe.spdx_common.load_spdx_license_data(d)
+    deploy_dir_spdx = Path(d.getVar("DEPLOY_DIR_SPDX"))
+
+    layer_objset = oe.sbom30.ObjectSet.new_objset(d, "layers")
+
+    layers = oe.buildcfg.get_layer_revisions(d)
+    for (l_path, l_name, l_branch, l_rev, l_ismodified) in layers:
+        downloadLocation = get_layer_downloadLocation(d, l_path, l_name, l_branch, l_rev, l_ismodified)
+
+
+        if oe.utils.vartrue("SPDX_REQUIRE_LAYER_ASSERTION", True, False, d) and downloadLocation == "NOASSERTION":
+            bb.fatal(f"Layer {l_name} does not have a valid downloadLocation")
+        layer = oe.spdx30.software_Package(
+            _id=layer_objset.new_spdxid("layer", l_name),
+            creationInfo=layer_objset.doc.creationInfo,
+            name=l_name,
+            software_packageVersion=l_rev,
+            software_primaryPurpose=oe.spdx30.software_SoftwarePurpose.specification,
+            software_downloadLocation=downloadLocation,
+            software_sourceInfo=json.dumps(
+                {
+                    "branch": l_branch,
+                    "is-modified": (len(l_ismodified) > 0),
+                },
+                separators=(",", ":"),
+            ),
+        )
+
+        layer_objset.add_root(layer)
+
+    for obj in layer_objset.foreach_type(oe.spdx30.Element):
+        obj.extension.append(oe.sbom30.OEIdAliasExtension())
+
+    oe.sbom30.write_jsonld_doc(d, layer_objset, deploy_dir_spdx / "layers.spdx.json")
+
+
+
 def write_bitbake_spdx(d):
     # Set PN to "bitbake" so that SPDX IDs can be generated
     d.setVar("PN", "bitbake")

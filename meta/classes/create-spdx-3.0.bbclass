@@ -286,6 +286,7 @@ python spdx30_build_started_handler () {
     import oe.spdx30_tasks
     d = e.data.createCopy()
     oe.spdx30_tasks.write_bitbake_spdx(d)
+    oe.spdx30_tasks.write_layers_spdx(d)
 }
 
 addhandler spdx30_build_started_handler
