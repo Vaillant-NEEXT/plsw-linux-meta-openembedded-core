@@ -1266,7 +1266,7 @@ def git_remote_has_rev(path, remote, rev):
     return len(branchlist) > 0
 
 def get_layer_downloadLocation(d, l_path, l_name, l_branch, l_rev, l_ismodified):
-    from urllib.parse import urlparse, urlunparse
+    from urllib.parse import urlsplit, urlunsplit
 
     repo = oe.buildcfg.get_metadata_git_toplevel(l_path)
 
@@ -1278,10 +1278,18 @@ def get_layer_downloadLocation(d, l_path, l_name, l_branch, l_rev, l_ismodified)
         return "NOASSERTION"
 
     # parse and reconstruct the url to drop potentially present username and password
-    remoteUrl = urlparse(oe.buildcfg.get_metadata_git_remote_url(repo, remoteName))
-    if not remoteUrl or remoteUrl.scheme not in ["https", "http", "git", "ssh"]:
+    # urlsplit return tuple: scheme, netloc, path, query, fragment
+    url = urlsplit(oe.buildcfg.get_metadata_git_remote_url(repo, remoteName)) 
+    # netloc (potentially) contains user, pwd => rebuld it without them
+    netloc = url.hostname
+    if url.port is not None:
+        netloc = f"{netloc}:{url.port}"
+    #overwrite the original netloc with the cleaned one
+    tmp = url._replace(netloc=netloc)
+    remoteUrl = urlunsplit(tmp)
+
+    if not tmp or tmp.scheme not in ["https", "http", "git", "ssh"]:
         return "NOASSERTION"
-    remoteUrl = urlunparse(remoteUrl)
 
     revision = l_rev
     if revision == "<unknown>" or not git_remote_has_rev(repo, remoteName, revision):
