@@ -1265,6 +1265,27 @@ def git_remote_has_rev(path, remote, rev):
         return False
     return len(branchlist) > 0
 
+
+def url_git2ssh(g):
+    # This functin converts a git url to a ssh one.
+    # urlsplit fails with urls like git@github.com:org/repo.git
+    # it (wrongly) returns empty scheme and netloc entries
+    # But it returns them correctly if it were a ssh url.
+    # Caveats: it fails with URLs containing port numbers (i.e. :80)
+
+    from urllib.parse import urlsplit, urlunsplit
+    t = urlsplit(g)
+    # t.path contains the whole URL path='git@github.com:org/repo.git'
+    # split it at the ":"
+    l = t.path.split(":")
+    # l[0] is the server -> to netloc
+    t = t._replace(netloc=l[0])
+    # l[1] is the path (prepend a /)
+    t = t._replace(path="/"+l[1])
+    t = t._replace(scheme="ssh")
+    return urlunsplit(t)    
+
+
 def get_layer_downloadLocation(d, l_path, l_name, l_branch, l_rev, l_ismodified):
     from urllib.parse import urlsplit, urlunsplit
 
@@ -1277,15 +1298,19 @@ def get_layer_downloadLocation(d, l_path, l_name, l_branch, l_rev, l_ismodified)
     if not remoteName:
         return "NOASSERTION"
 
+    url = oe.buildcfg.get_metadata_git_remote_url(repo, remoteName)
+    if url.startswith("git@"):
+        url = url_git2ssh(url)
+
     # parse and reconstruct the url to drop potentially present username and password
     # urlsplit return tuple: scheme, netloc, path, query, fragment
-    url = urlsplit(oe.buildcfg.get_metadata_git_remote_url(repo, remoteName)) 
+    t = urlsplit(url) 
     # netloc (potentially) contains user, pwd => rebuld it without them
-    netloc = url.hostname
-    if url.port is not None:
-        netloc = f"{netloc}:{url.port}"
-    #overwrite the original netloc with the cleaned one
-    tmp = url._replace(netloc=netloc)
+    netloc = t.hostname
+    if t.port is not None:
+        netloc = f"{netloc}:{t.port}"
+    # overwrite the original netloc with the cleaned one
+    tmp = t._replace(netloc=netloc)
     remoteUrl = urlunsplit(tmp)
 
     if not tmp or tmp.scheme not in ["https", "http", "git", "ssh"]:
@@ -1297,6 +1322,7 @@ def get_layer_downloadLocation(d, l_path, l_name, l_branch, l_rev, l_ismodified)
 
     relpath = os.path.relpath(l_path, repo)
 
+    remoteUrl = urlunsplit(tmp)
     return f"git+{remoteUrl}@{revision}{'#' + relpath if relpath else ''}"
 
 
