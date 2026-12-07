@@ -831,7 +831,7 @@ def get_layer_info(d, path):
             layer = l_name
             break
 
-    if not l_path:
+    if not layer:
         if oe.utils.vartrue("SPDX_REQUIRE_LAYER_ASSERTION", True, False, d):
           bb.fatal(f"Path {path} does not originate from a meta-layer!")
         return ("/", None)
